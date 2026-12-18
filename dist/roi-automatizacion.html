@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Calculadora de ROI de automatización</title>
+<style>
+:root{--bg:#0c121c;--c:#151d33;--c2:#1b2550;--t:#eef1ff;--m:#9aa8bf;--a:#2f6bff;--b:#7c5cff;--ok:#2dd4a0;--er:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:15px/1.5 Arial,Helvetica,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid #22305e}
+.lg{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:2px}.lg i{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--a),var(--b));display:grid;place-items:center;font-style:normal;font-size:18px}
+main{max-width:1000px;margin:0 auto;padding:20px}h1{font-size:26px;margin:6px 0}#sub{color:var(--m);margin:0 0 18px}
+h2{font-size:17px;margin:22px 0 8px}
+.card{background:var(--c);border-radius:12px;padding:16px;margin:12px 0}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--m)}
+input,select,textarea{background:var(--c2);color:var(--t);border:1px solid #2c3a75;border-radius:8px;padding:9px 10px;font:inherit;width:100%}
+textarea{min-height:110px}
+button{background:linear-gradient(135deg,var(--a),var(--b));color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer}
+button.alt{background:var(--c2);border:1px solid #2c3a75}button:hover{filter:brightness(1.1)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+table{width:100%;border-collapse:collapse}th,td{padding:7px 8px;text-align:left;border-bottom:1px solid #22305e;font-size:14px}th{color:var(--m);font-weight:600}
+td input{padding:6px 8px}.big{font-size:28px;font-weight:800}.ok{color:var(--ok)}.er{color:var(--er)}.m{color:var(--m)}
+pre{white-space:pre-wrap;word-wrap:break-word;background:var(--c2);padding:12px;border-radius:8px;margin:0}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;background:var(--c2);font-size:12px;color:var(--m)}
+footer{max-width:1000px;margin:20px auto;padding:0 20px 30px;color:var(--m);font-size:12px}footer a{color:#8fb0ff}
+.printonly{display:none}
+@media print{body{background:#fff;color:#111}header,footer,.noprint,#sub,h1{display:none!important}main{max-width:none;padding:0}.printonly{display:block!important}.card{background:#fff}th,td{border-color:#ccc;color:#111}}
+</style></head><body>
+<header><div class="lg"><i>N</i>NEXO</div><button id="lang" class="alt"></button></header>
+<main><h1 id="ttl"></h1><p id="sub"></p><div id="app"></div></main>
+<footer>Nexo Audit · <a href="https://nexoaudit.com">nexoaudit.com</a> · <span id="note"></span></footer>
+<script>/* Núcleo común de las apps Nexo: i18n ES/EN, helpers de DOM, almacenamiento, CSV. Sin dependencias. */
+const C=(()=>{
+  let lang='es';
+  try{lang=localStorage.getItem('nexo_lang')||((navigator.language||'es').toLowerCase().startsWith('en')?'en':'es')}catch(e){}
+  const D={es:{},en:{}};
+  const add=d=>{for(const l in d)Object.assign(D[l],d[l])};
+  const t=k=>(D[lang]&&D[lang][k])||D.es[k]||k;
+  function h(tag,a,...ch){
+    const e=document.createElement(tag);
+    for(const k in (a||{})){
+      const v=a[k];
+      if(k==='on'){for(const ev in v)e.addEventListener(ev,v[ev])}
+      else if(k==='class')e.className=v;
+      else if(k==='value')e.value=v;
+      else if(v!==false&&v!=null)e.setAttribute(k,v===true?'':v);
+    }
+    for(const c of ch.flat(3))if(c!=null&&c!==false)e.append(c.nodeType?c:document.createTextNode(String(c)));
+    return e;
+  }
+  const store={
+    get(k,d){try{const v=localStorage.getItem('nexo_'+k);return v?JSON.parse(v):d}catch(e){return d}},
+    set(k,v){try{localStorage.setItem('nexo_'+k,JSON.stringify(v))}catch(e){}}
+  };
+  const money=(n,cur)=>{try{return new Intl.NumberFormat(lang==='es'?'es-AR':'en-US',{style:'currency',currency:cur||'USD'}).format(n||0)}catch(e){return (cur||'')+' '+(n||0).toFixed(2)}};
+  const round=n=>Math.round((+n||0)*100)/100;
+  function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type||'text/plain'}));a.download=name;a.click()}
+  const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const field=(l,e)=>h('label',{class:'f'},h('span',{},l),e);
+  const btn=(l,fn,cls)=>h('button',{type:'button',class:cls||'',on:{click:fn}},l);
+  function inp(o,k,type,cb,attrs){
+    const area=type==='area';
+    const e=h(area?'textarea':'input',Object.assign({},area?{}:{type:type||'text'},attrs||{}));
+    e.value=o[k]==null?'':o[k];
+    e.addEventListener('input',()=>{o[k]=type==='number'?(e.value===''?'':+e.value):e.value;cb&&cb()});
+    return e;
+  }
+  function sel(o,k,opts,cb){
+    const e=h('select',{},opts.map(p=>h('option',{value:p[0]},p[1])));
+    e.value=o[k];
+    e.addEventListener('change',()=>{o[k]=e.value;cb&&cb()});
+    return e;
+  }
+  /* CSV con comillas (RFC 4180 básico) */
+  function parseCSV(text,delim){
+    const rows=[];let row=[],cell='',q=false;
+    delim=delim||detectDelim(text);
+    for(let i=0;i<text.length;i++){
+      const c=text[i];
+      if(q){
+        if(c==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}
+        else cell+=c;
+      }else if(c==='"')q=true;
+      else if(c===delim){row.push(cell);cell=''}
+      else if(c==='\n'){row.push(cell);rows.push(row);row=[];cell=''}
+      else if(c==='\r'){}
+      else cell+=c;
+    }
+    if(cell!==''||row.length){row.push(cell);rows.push(row)}
+    return rows;
+  }
+  function detectDelim(text){
+    const first=text.split('\n')[0]||'';
+    const cands=[',',';','\t','|'];
+    let best=',',n=-1;
+    for(const d of cands){const c=first.split(d).length;if(c>n){n=c;best=d}}
+    return best;
+  }
+  function toCSV(rows,delim){
+    delim=delim||',';
+    return rows.map(r=>r.map(c=>{c=c==null?'':String(c);return (c.includes(delim)||c.includes('"')||c.includes('\n'))?'"'+c.replace(/"/g,'""')+'"':c}).join(delim)).join('\n');
+  }
+  return {add,t,h,store,money,round,download,esc,field,btn,inp,sel,parseCSV,toCSV,detectDelim,D,
+    get lang(){return lang},
+    setLang(l){lang=l;try{localStorage.setItem('nexo_lang',l)}catch(e){}}};
+})();
+</script>
+<script>const APP=(()=>{
+  C.add({es:{title:'Calculadora de ROI de automatización',sub:'Poné tus tareas repetitivas y mirá cuánto tiempo y dinero te cuesta hacerlas a mano, y en cuántos meses se paga automatizarlas.',foot:'Estimación con tus propios datos; los resultados reales dependen de cada caso.',
+    task:'Tarea',min:'Minutos por vez',freq:'Veces por mes',auto:'% automatizable',add:'Agregar tarea',del:'Quitar',cost:'Costo por hora de quien la hace',setup:'Costo único de automatizar',monthly:'Costo mensual de mantener la automatización',cur:'Moneda',
+    res:'Resultado',hours:'Horas por mes hoy',saved:'Horas por mes que se ahorran',money:'Ahorro mensual',net:'Ahorro mensual neto',year:'Ahorro neto en 12 meses',pay:'Se paga en (meses)',never:'No se paga con estos datos',ex:'Ejemplo: cargar facturas a mano'},
+   en:{title:'Automation ROI calculator',sub:'Enter your repetitive tasks and see how much time and money they cost by hand, and how many months automation takes to pay for itself.',foot:'Estimate based on your own data; real results depend on each case.',
+    task:'Task',min:'Minutes each time',freq:'Times per month',auto:'% automatable',add:'Add task',del:'Remove',cost:'Hourly cost of the person doing it',setup:'One-time cost to automate',monthly:'Monthly cost to maintain the automation',cur:'Currency',
+    res:'Result',hours:'Hours per month today',saved:'Hours saved per month',money:'Monthly savings',net:'Net monthly savings',year:'Net savings over 12 months',pay:'Pays back in (months)',never:'Does not pay back with these numbers',ex:'Example: entering invoices by hand'}});
+  function calc(tasks,cost,setup,monthly){
+    const hours=tasks.reduce((a,t)=>a+(+t.min||0)*(+t.freq||0)/60,0);
+    const saved=tasks.reduce((a,t)=>a+(+t.min||0)*(+t.freq||0)/60*(+t.auto||0)/100,0);
+    const money=saved*(+cost||0),net=money-(+monthly||0);
+    return {hours:C.round(hours),saved:C.round(saved),money:C.round(money),net:C.round(net),year:C.round(net*12-(+setup||0)),payback:net>0?C.round((+setup||0)/net):null};
+  }
+  function render(root){
+    const S=Object.assign({tasks:[{n:'',min:30,freq:20,auto:80}],cost:15,setup:300,monthly:20,cur:'USD'},C.store.get('roi',{}));
+    const out=C.h('div',{class:'card'}),box=C.h('div');
+    function refresh(){
+      const r=calc(S.tasks,S.cost,S.setup,S.monthly);C.store.set('roi',S);out.innerHTML='';
+      out.append(C.h('h2',{},C.t('res')),C.h('p',{},C.t('hours')+': '+r.hours),C.h('p',{},C.t('saved')+': '+r.saved),C.h('p',{},C.t('money')+': '+C.money(r.money,S.cur)),C.h('p',{},C.t('net')+': '+C.money(r.net,S.cur)),C.h('div',{class:'big '+(r.year>0?'ok':'er')},C.t('year')+': '+C.money(r.year,S.cur)),C.h('div',{class:'big'},C.t('pay')+': '+(r.payback==null?C.t('never'):r.payback)));
+    }
+    function draw(){
+      box.innerHTML='';
+      box.append(C.h('table',{},C.h('tr',{},C.h('th',{},C.t('task')),C.h('th',{},C.t('min')),C.h('th',{},C.t('freq')),C.h('th',{},C.t('auto')),C.h('th',{})),
+        S.tasks.map((t,ix)=>C.h('tr',{},C.h('td',{},C.inp(t,'n','text',refresh,{placeholder:C.t('ex')})),C.h('td',{},C.inp(t,'min','number',refresh)),C.h('td',{},C.inp(t,'freq','number',refresh)),C.h('td',{},C.inp(t,'auto','number',refresh)),C.h('td',{},C.btn(C.t('del'),()=>{S.tasks.splice(ix,1);if(!S.tasks.length)S.tasks.push({n:'',min:0,freq:0,auto:0});draw();refresh()},'alt'))))),
+        C.btn(C.t('add'),()=>{S.tasks.push({n:'',min:30,freq:10,auto:80});draw()}));
+    }
+    root.append(C.h('div',{class:'card'},box,C.h('div',{class:'row'},C.field(C.t('cost'),C.inp(S,'cost','number',refresh)),C.field(C.t('setup'),C.inp(S,'setup','number',refresh)),C.field(C.t('monthly'),C.inp(S,'monthly','number',refresh)),C.field(C.t('cur'),C.sel(S,'cur',[['USD','USD'],['EUR','EUR'],['ARS','ARS'],['MXN','MXN'],['COP','COP'],['CLP','CLP']],refresh)))),out);
+    draw();refresh();
+  }
+  function test(){
+    const f=[];
+    const r=calc([{min:30,freq:20,auto:80}],15,300,20);
+    // horas=10 ; ahorradas=8 ; dinero=120 ; neto=100 ; año=1200-300=900 ; payback=3
+    if(r.hours!==10)f.push('hours '+r.hours);if(r.saved!==8)f.push('saved '+r.saved);if(r.money!==120)f.push('money '+r.money);if(r.net!==100)f.push('net '+r.net);if(r.year!==900)f.push('year '+r.year);if(r.payback!==3)f.push('payback '+r.payback);
+    if(calc([{min:10,freq:1,auto:100}],1,100,50).payback!==null)f.push('payback neg');
+    return f;
+  }
+  return {render,test,calc};
+})();
+</script>
+<script>
+(function(){
+  var r=document.getElementById('app'),lb=document.getElementById('lang');
+  function mount(){
+    document.documentElement.lang=C.lang;document.title=C.t('title');
+    document.getElementById('ttl').textContent=C.t('title');document.getElementById('sub').textContent=C.t('sub');
+    document.getElementById('note').textContent=C.t('foot');lb.textContent=C.lang==='es'?'EN':'ES';
+    r.innerHTML='';APP.render(r);
+  }
+  lb.onclick=function(){C.setLang(C.lang==='es'?'en':'es');mount()};
+  if(/[?&]test/.test(location.search)){
+    try{var f=APP.test();document.title=f.length?'TEST:FAIL '+f.join(' | '):'TEST:PASS'}catch(e){document.title='TEST:ERROR '+e.message}
+  }else mount();
+})();
+</script></body></html>
