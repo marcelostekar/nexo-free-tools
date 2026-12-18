@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Detective de phishing</title>
+<style>
+:root{--bg:#0c121c;--c:#151d33;--c2:#1b2550;--t:#eef1ff;--m:#9aa8bf;--a:#2f6bff;--b:#7c5cff;--ok:#2dd4a0;--er:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:15px/1.5 Arial,Helvetica,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid #22305e}
+.lg{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:2px}.lg i{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--a),var(--b));display:grid;place-items:center;font-style:normal;font-size:18px}
+main{max-width:1000px;margin:0 auto;padding:20px}h1{font-size:26px;margin:6px 0}#sub{color:var(--m);margin:0 0 18px}
+h2{font-size:17px;margin:22px 0 8px}
+.card{background:var(--c);border-radius:12px;padding:16px;margin:12px 0}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--m)}
+input,select,textarea{background:var(--c2);color:var(--t);border:1px solid #2c3a75;border-radius:8px;padding:9px 10px;font:inherit;width:100%}
+textarea{min-height:110px}
+button{background:linear-gradient(135deg,var(--a),var(--b));color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer}
+button.alt{background:var(--c2);border:1px solid #2c3a75}button:hover{filter:brightness(1.1)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+table{width:100%;border-collapse:collapse}th,td{padding:7px 8px;text-align:left;border-bottom:1px solid #22305e;font-size:14px}th{color:var(--m);font-weight:600}
+td input{padding:6px 8px}.big{font-size:28px;font-weight:800}.ok{color:var(--ok)}.er{color:var(--er)}.m{color:var(--m)}
+pre{white-space:pre-wrap;word-wrap:break-word;background:var(--c2);padding:12px;border-radius:8px;margin:0}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;background:var(--c2);font-size:12px;color:var(--m)}
+footer{max-width:1000px;margin:20px auto;padding:0 20px 30px;color:var(--m);font-size:12px}footer a{color:#8fb0ff}
+.printonly{display:none}
+@media print{body{background:#fff;color:#111}header,footer,.noprint,#sub,h1{display:none!important}main{max-width:none;padding:0}.printonly{display:block!important}.card{background:#fff}th,td{border-color:#ccc;color:#111}}
+</style></head><body>
+<header><div class="lg"><i>N</i>NEXO</div><button id="lang" class="alt"></button></header>
+<main><h1 id="ttl"></h1><p id="sub"></p><div id="app"></div></main>
+<footer>Nexo Audit · <a href="https://nexoaudit.com">nexoaudit.com</a> · <span id="note"></span></footer>
+<script>/* Núcleo común de las apps Nexo: i18n ES/EN, helpers de DOM, almacenamiento, CSV. Sin dependencias. */
+const C=(()=>{
+  let lang='es';
+  try{lang=localStorage.getItem('nexo_lang')||((navigator.language||'es').toLowerCase().startsWith('en')?'en':'es')}catch(e){}
+  const D={es:{},en:{}};
+  const add=d=>{for(const l in d)Object.assign(D[l],d[l])};
+  const t=k=>(D[lang]&&D[lang][k])||D.es[k]||k;
+  function h(tag,a,...ch){
+    const e=document.createElement(tag);
+    for(const k in (a||{})){
+      const v=a[k];
+      if(k==='on'){for(const ev in v)e.addEventListener(ev,v[ev])}
+      else if(k==='class')e.className=v;
+      else if(k==='value')e.value=v;
+      else if(v!==false&&v!=null)e.setAttribute(k,v===true?'':v);
+    }
+    for(const c of ch.flat(3))if(c!=null&&c!==false)e.append(c.nodeType?c:document.createTextNode(String(c)));
+    return e;
+  }
+  const store={
+    get(k,d){try{const v=localStorage.getItem('nexo_'+k);return v?JSON.parse(v):d}catch(e){return d}},
+    set(k,v){try{localStorage.setItem('nexo_'+k,JSON.stringify(v))}catch(e){}}
+  };
+  const money=(n,cur)=>{try{return new Intl.NumberFormat(lang==='es'?'es-AR':'en-US',{style:'currency',currency:cur||'USD'}).format(n||0)}catch(e){return (cur||'')+' '+(n||0).toFixed(2)}};
+  const round=n=>Math.round((+n||0)*100)/100;
+  function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type||'text/plain'}));a.download=name;a.click()}
+  const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const field=(l,e)=>h('label',{class:'f'},h('span',{},l),e);
+  const btn=(l,fn,cls)=>h('button',{type:'button',class:cls||'',on:{click:fn}},l);
+  function inp(o,k,type,cb,attrs){
+    const area=type==='area';
+    const e=h(area?'textarea':'input',Object.assign({},area?{}:{type:type||'text'},attrs||{}));
+    e.value=o[k]==null?'':o[k];
+    e.addEventListener('input',()=>{o[k]=type==='number'?(e.value===''?'':+e.value):e.value;cb&&cb()});
+    return e;
+  }
+  function sel(o,k,opts,cb){
+    const e=h('select',{},opts.map(p=>h('option',{value:p[0]},p[1])));
+    e.value=o[k];
+    e.addEventListener('change',()=>{o[k]=e.value;cb&&cb()});
+    return e;
+  }
+  /* CSV con comillas (RFC 4180 básico) */
+  function parseCSV(text,delim){
+    const rows=[];let row=[],cell='',q=false;
+    delim=delim||detectDelim(text);
+    for(let i=0;i<text.length;i++){
+      const c=text[i];
+      if(q){
+        if(c==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}
+        else cell+=c;
+      }else if(c==='"')q=true;
+      else if(c===delim){row.push(cell);cell=''}
+      else if(c==='\n'){row.push(cell);rows.push(row);row=[];cell=''}
+      else if(c==='\r'){}
+      else cell+=c;
+    }
+    if(cell!==''||row.length){row.push(cell);rows.push(row)}
+    return rows;
+  }
+  function detectDelim(text){
+    const first=text.split('\n')[0]||'';
+    const cands=[',',';','\t','|'];
+    let best=',',n=-1;
+    for(const d of cands){const c=first.split(d).length;if(c>n){n=c;best=d}}
+    return best;
+  }
+  function toCSV(rows,delim){
+    delim=delim||',';
+    return rows.map(r=>r.map(c=>{c=c==null?'':String(c);return (c.includes(delim)||c.includes('"')||c.includes('\n'))?'"'+c.replace(/"/g,'""')+'"':c}).join(delim)).join('\n');
+  }
+  return {add,t,h,store,money,round,download,esc,field,btn,inp,sel,parseCSV,toCSV,detectDelim,D,
+    get lang(){return lang},
+    setLang(l){lang=l;try{localStorage.setItem('nexo_lang',l)}catch(e){}}};
+})();
+</script>
+<script>const APP=(()=>{
+  C.add({es:{title:'Detective de phishing',sub:'10 mensajes: ¿es una estafa o es legítimo? Descubrí las pistas y mejorá tu olfato. Todo ocurre en tu dispositivo.',foot:'Mensajes ficticios con fines educativos. Las marcas y direcciones son inventadas.',
+    start:'Empezar',round:'Mensaje',of:'de',phish:'Es phishing',legit:'Es legítimo',next:'Siguiente',finish:'Ver resultado',right:'¡Correcto!',wrong:'No era así',clues:'Pistas',score:'Puntos',streak:'Racha',res:'Tu resultado',again:'Jugar de nuevo',copy:'Copiar resultado',copied:'Copiado',from:'De',subj:'Asunto',
+    g1:'Detective experto: tu olfato es muy bueno.',g2:'Buen nivel: acertás la mayoría, revisá las pistas que fallaste.',g3:'Podés mejorar: leé las explicaciones y volvé a intentarlo.',g4:'Cuidado: muchas estafas te pasarían. Repasá las pistas con calma.',
+    share:'Resultado en Detective de phishing: {s} puntos, {c}/{n} aciertos.',cta:'Revisá si tu dominio puede ser falsificado: check.nexoaudit.com'},
+   en:{title:'Phishing detective',sub:'10 messages: scam or legitimate? Spot the clues and sharpen your instincts. Everything happens on your device.',foot:'Fictional messages for educational purposes. Brands and addresses are made up.',
+    start:'Start',round:'Message',of:'of',phish:'It is phishing',legit:'It is legitimate',next:'Next',finish:'See result',right:'Correct!',wrong:'Not quite',clues:'Clues',score:'Points',streak:'Streak',res:'Your result',again:'Play again',copy:'Copy result',copied:'Copied',from:'From',subj:'Subject',
+    g1:'Expert detective: great instincts.',g2:'Good level: you got most of them, review the clues you missed.',g3:'Room to improve: read the explanations and try again.',g4:'Careful: many scams would get through. Review the clues calmly.',
+    share:'My Phishing detective result: {s} points, {c}/{n} correct.',cta:'Check whether your domain can be spoofed: check.nexoaudit.com'}});
+  // [esFrom, esSubj, esBody, esWhy, enFrom, enSubj, enBody, enWhy, phish?]
+  const S=[
+   ['soporte@banco-ejemplo-seguridad.example','Su cuenta será bloqueada en 24 horas','Detectamos actividad sospechosa. Ingrese ahora a http://banco-ejemplo-verifica.example/login para confirmar sus datos o su cuenta será bloqueada.','Urgencia y amenaza de bloqueo, dominio que imita al banco pero no es el oficial y enlace para "confirmar datos". Los bancos no piden datos por enlaces en correos.','support@examplebank-security.example','Your account will be locked in 24 hours','We detected suspicious activity. Log in now at http://examplebank-verify.example/login to confirm your details or your account will be locked.','Urgency and a lock threat, a lookalike domain that is not the official one, and a link to "confirm details". Banks do not ask for details through email links.',1],
+   ['no-responder@paquexpress.example','Su paquete #PX48213 está en camino','Hola Lucía, tu pedido de la tienda online sale hoy. Podés seguirlo con tu número de seguimiento desde paquexpress.example/seguimiento. No hace falta responder este correo.','Te nombra, el pedido coincide con una compra que hiciste, no pide datos ni pagos y el enlace va al dominio de la empresa. Aun así, entrá escribiendo la dirección tú mismo.','no-reply@parcelfast.example','Your parcel #PX48213 is on the way','Hi Lucy, your order from the online store ships today. You can follow it with your tracking number at parcelfast.example/tracking. No need to reply to this email.','It addresses you by name, matches a purchase you made, asks for no data or payment and the link goes to the company domain. Still, type the address yourself.',0],
+   ['premios@sorteos-ejemplo.example','¡Ganaste un celular! Reclamalo hoy','Fuiste seleccionado entre miles. Para recibir tu premio pagá USD 4 de envío en el siguiente enlace. Solo hoy.','Premio que no pediste ni sorteo en el que participaste, urgencia y pedido de un pago para recibirlo. Es una estafa clásica.','prizes@giveaways-example.example','You won a phone! Claim it today','You were picked among thousands. To receive your prize pay USD 4 shipping at the link below. Today only.','A prize you did not enter for, urgency and a payment request to receive it. A classic scam.',1],
+   ['rrhh@miempresa.example','Recibo de sueldo de noviembre','Hola, adjunto tu recibo de noviembre en PDF. Cualquier duda, hablá con administración en la oficina.','Viene del dominio de tu empresa, es el proceso habitual y no te pide claves ni te apura. Si dudás, confirmalo con administración por otro canal.','hr@mycompany.example','November payslip','Hi, attached is your November payslip as a PDF. Any questions, talk to administration at the office.','It comes from your company domain, it is the usual process and asks for no passwords or rush. If in doubt, confirm with administration through another channel.',0],
+   ['gerencia@miempresa-ejemplo.example','Transferencia urgente y confidencial','Soy el gerente, estoy en una reunión y no puedo llamar. Necesito que hagas hoy una transferencia a esta cuenta nueva y no se lo cuentes a nadie. Te lo explico después.','Suplanta al jefe, pide secreto y urgencia y una cuenta nueva. Es el fraude del gerente. Confirmá siempre por un segundo canal conocido, antes de pagar.','ceo@mycompany-example.example','Urgent and confidential transfer','I am the manager, I am in a meeting and cannot call. I need you to make a transfer today to this new account and not tell anyone. I will explain later.','Impersonates the boss, asks for secrecy and urgency and a new account. It is CEO fraud. Always confirm through a second known channel before paying.',1],
+   ['no-reply@nube-ejemplo.example','Tu código de verificación: 482915','Usaste tu cuenta para iniciar sesión hace un minuto. Si fuiste vos, ingresá este código en la pantalla. Si no fuiste vos, cambiá tu contraseña desde la app.','Coincide con un inicio de sesión que acabás de hacer, solo da un código para ingresar y nunca te pide pasárselo a nadie. Nunca compartas ese código.','no-reply@cloud-example.example','Your verification code: 482915','You signed in a minute ago. If it was you, enter this code on screen. If it was not you, change your password from the app.','It matches a login you just made, only gives a code to enter and never asks you to pass it on. Never share that code.',0],
+   ['facturacion@servicio-ejemplo.example','Factura vencida: abrir adjunto','Adjuntamos su factura vencida en el archivo factura_2026.zip. Ábrala de inmediato para evitar recargos.','Adjunto comprimido de un remitente que no reconocés, urgencia y recargos. Los ZIP inesperados suelen traer malware.','billing@service-example.example','Overdue invoice: open attachment','We attach your overdue invoice in the file invoice_2026.zip. Open it immediately to avoid late fees.','A zipped attachment from a sender you do not recognize, urgency and fees. Unexpected ZIPs often carry malware.',1],
+   ['hola@cursoonline-ejemplo.example','Bienvenido al curso','Gracias por inscribirte, Martín. Tu acceso está en el área de alumnos. Si no te registraste, ignorá este mensaje y no pasa nada.','Confirma algo que hiciste, no pide datos y te da una salida clara si no fuiste vos. No hay urgencia ni enlaces raros.','hello@onlinecourse-example.example','Welcome to the course','Thanks for signing up, Martin. Your access is in the student area. If you did not register, ignore this message and nothing happens.','It confirms something you did, asks for no data and gives you a clear way out if it was not you. No urgency or odd links.',0],
+   ['seguridad@cuenta-ejemplo.example','Alguien inició sesión desde otro país','Se detectó un acceso desde un lugar desconocido. Para proteger su cuenta ingrese su usuario y contraseña en www.cuenta-ejemplo-seguro.example.','Pide tu contraseña en un enlace. Aunque parezca de seguridad, el dominio no es el oficial. Entrá siempre desde la app o escribiendo la dirección.','security@account-example.example','Someone signed in from another country','An access from an unknown location was detected. To protect your account enter your username and password at www.account-example-secure.example.','It asks for your password through a link. Even if it looks like security, the domain is not the official one. Always go through the app or by typing the address.',1],
+   ['soporte@herramienta-ejemplo.example','Actualizamos nuestros términos','Cambiamos los términos del servicio, vigentes desde el 1 de enero. Podés leerlos en la sección Legal de nuestro sitio. No tenés que hacer nada.','Informa un cambio habitual, no pide acción ni datos y te remite a que busques la información en el sitio oficial.','support@tool-example.example','We updated our terms','We changed the terms of service, effective January 1. You can read them in the Legal section of our website. You do not need to do anything.','It reports a routine change, asks for no action or data and points you to the official site.',0],
+   ['alerta@red-wifi-ejemplo.example','Actualice su navegador ahora','Su navegador está desactualizado y en riesgo. Descargue la actualización obligatoria desde nuestro enlace y ejecútela para seguir navegando.','Descarga "obligatoria" desde un enlace del correo. Las actualizaciones se hacen desde el propio navegador o el sistema, no desde mensajes.','alert@wifi-example.example','Update your browser now','Your browser is out of date and at risk. Download the mandatory update from our link and run it to keep browsing.','A "mandatory" download from an email link. Updates are done from the browser or the system itself, not from messages.',1],
+   ['calendario@reunion-ejemplo.example','Invitación: reunión del lunes 10:00','Nuevo evento en tu calendario creado por Ana (equipo de ventas). Aceptalo o rechazalo desde tu calendario como siempre.','Es una invitación de calendario habitual, de un compañero que conocés y sin enlaces para iniciar sesión. Se resuelve desde tu propia aplicación.','calendar@meeting-example.example','Invitation: Monday 10:00 meeting','New event on your calendar created by Anna (sales team). Accept or decline it from your calendar as usual.','A usual calendar invitation from a colleague you know with no login links. It is handled from your own app.',0],
+   ['premium@suscripcion-ejemplo.example','Se renovó su suscripción por USD 349','Se debitó USD 349 de su tarjeta. Si no reconoce el cargo llame ya al +00 000 0000 y diga el código 7731 para cancelarlo.','Cargo alto que no hiciste para asustarte y un teléfono para llamar. Quieren que llames y les des datos. Revisá tu banco por tu cuenta.','premium@subscription-example.example','Your subscription renewed for USD 349','USD 349 was charged to your card. If you do not recognize the charge call +00 000 0000 now and say code 7731 to cancel it.','A big charge you did not make to scare you and a phone number to call. They want you to call and give data. Check your bank on your own.',1],
+   ['no-reply@tienda-ejemplo.example','Tu reseña fue publicada','Gracias por opinar sobre tu compra. Tu reseña ya está visible en la ficha del producto. Podés editarla desde tu cuenta.','Es consecuencia de algo que hiciste, no pide nada y no tiene urgencia. Entrá desde tu cuenta si querés editarla.','no-reply@shop-example.example','Your review was published','Thanks for reviewing your purchase. Your review is now visible on the product page. You can edit it from your account.','It follows something you did, asks for nothing and has no urgency. Go through your account if you want to edit it.',0],
+   ['ayuda@impuestos-ejemplo.example','Devolución de impuestos pendiente','Tiene una devolución de USD 842 pendiente. Complete el formulario con sus datos bancarios y clave fiscal en el enlace.','Te promete dinero y pide clave y datos bancarios en un formulario del correo. Los organismos oficiales no piden claves por mensaje.','help@taxes-example.example','Pending tax refund','You have a USD 842 refund pending. Fill in the form with your bank details and tax password at the link.','It promises money and asks for passwords and bank details on a form in the email. Official agencies do not ask for passwords by message.',1],
+   ['amigo@correo-ejemplo.example','Mirá esto','Hola, mirá esta foto tuya: http://fotos-ejemplo.example/ver. Qué vergüenza.','Mensaje vago de un contacto que dice "mirá esto" con un enlace. Puede ser una cuenta robada. Preguntale por otro medio antes de abrir.','friend@mail-example.example','Look at this','Hi, look at this photo of you: http://photos-example.example/view. How embarrassing.','A vague message from a contact saying "look at this" with a link. It may be a hacked account. Ask them through another channel before opening.',1],
+   ['administracion@edificio-ejemplo.example','Expensas de diciembre','Te enviamos las expensas de diciembre en PDF y el resumen del mes. Podés pagar como siempre en la administración o por tu medio habitual.','Es el envío habitual de la administración, sin cambios de cuenta ni urgencia. Si cambian los datos de pago, confirmá por otro canal.','admin@building-example.example','December building fees','We send the December building fees as a PDF and the monthly summary. You can pay as usual at the administration or through your usual method.','It is the usual mailing from the administration, with no change of account or urgency. If payment details change, confirm through another channel.',0],
+   ['proveedor@insumos-ejemplo.example','Cambiamos nuestra cuenta bancaria','Desde hoy los pagos deben hacerse a esta nueva cuenta. Por favor actualizá tus datos antes del viernes.','Un proveedor cambia la cuenta de pago por correo. Es un fraude muy común: confirmá siempre con quien conocés, por un canal distinto, antes de modificar nada.','supplier@supplies-example.example','We changed our bank account','From today payments must go to this new account. Please update your records before Friday.','A supplier changes the payment account by email. A very common fraud: always confirm with someone you know, through a different channel, before changing anything.',1],
+   ['seguridad@tu-banco-ejemplo.example','Aviso de seguridad','Nunca te pediremos tu clave ni códigos por correo, teléfono o mensajes. Ante cualquier duda ingresá a la app oficial o llamá al número de tu tarjeta.','No pide nada, no tiene enlaces y refuerza buenas prácticas. Aun así, si algo te preocupa, usá siempre la app oficial.','security@your-bank-example.example','Security notice','We will never ask for your password or codes by email, phone or messages. If in doubt, open the official app or call the number on your card.','It asks for nothing, has no links and reinforces good practice. Even so, if something worries you, always use the official app.',0]
+  ];
+  const N=10;
+  function pick(rnd,n){const a=S.map((_,i)=>i);for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a.slice(0,n)}
+  function tally(answers){ // answers: [{idx, said}] said=1 phishing, 0 legit
+    let score=0,streak=0,best=0,ok=0;
+    answers.forEach(a=>{const right=(S[a.idx][8]===a.said);if(right){ok++;streak++;best=Math.max(best,streak);score+=10+(streak>=3?5:0)}else streak=0});
+    return {score,ok,best,n:answers.length};
+  }
+  const grade=ok=>ok>=9?'g1':ok>=7?'g2':ok>=5?'g3':'g4';
+  function render(root){
+    const h=C.h,L=()=>C.lang==='es'?0:4;
+    let deck=[],i=0,answers=[],answered=false;
+    const box=h('div');
+    function field(idx){const s=S[idx],o=L();return {from:s[o],subj:s[o+1],body:s[o+2],why:s[o+3]}}
+    function intro(){box.innerHTML='';box.append(h('div',{class:'card'},h('p',{},C.t('sub')),C.btn(C.t('start'),()=>{deck=pick(Math.random,N);i=0;answers=[];play()})))}
+    function play(){
+      box.innerHTML='';answered=false;const f=field(deck[i]),t=tally(answers);
+      const fb=h('div'),nx=h('div');
+      function ans(v){
+        if(answered)return;answered=true;answers.push({idx:deck[i],said:v});const right=S[deck[i]][8]===v;
+        fb.append(h('div',{class:'big '+(right?'ok':'er')},right?C.t('right'):C.t('wrong')),h('p',{},h('b',{},C.t('clues')+': '),f.why));
+        nx.append(C.btn(i+1<N?C.t('next'):C.t('finish'),()=>{i++;i<N?play():end()}));
+      }
+      box.append(h('div',{class:'bar'},h('span',{class:'pill'},C.t('round')+' '+(i+1)+' '+C.t('of')+' '+N),h('span',{class:'pill'},C.t('score')+': '+t.score),h('span',{class:'pill'},C.t('streak')+': '+(function(){let s=0;for(let k=answers.length-1;k>=0;k--){if(S[answers[k].idx][8]===answers[k].said)s++;else break}return s})())),
+        h('div',{class:'card'},h('div',{class:'m'},C.t('from')+': '+f.from),h('div',{class:'m'},C.t('subj')+': ',h('b',{},f.subj)),h('p',{},f.body)),
+        h('div',{class:'bar'},C.btn(C.t('phish'),()=>ans(1)),C.btn(C.t('legit'),()=>ans(0),'alt')),fb,nx);
+    }
+    function end(){
+      const t=tally(answers),txt=C.t('share').replace('{s}',t.score).replace('{c}',t.ok).replace('{n}',t.n);
+      box.innerHTML='';
+      const cb=C.btn(C.t('copy'),()=>{navigator.clipboard&&navigator.clipboard.writeText(txt+' '+C.t('cta'));cb.textContent=C.t('copied')},'alt');
+      box.append(h('div',{class:'card'},h('h2',{},C.t('res')),h('div',{class:'big'},t.score+' '+C.t('score').toLowerCase()),h('p',{},t.ok+'/'+t.n),h('p',{},C.t(grade(t.ok))),h('p',{class:'m'},C.t('cta')),h('div',{class:'bar'},C.btn(C.t('again'),()=>{deck=pick(Math.random,N);i=0;answers=[];play()}),cb)));
+    }
+    root.append(box);intro();
+  }
+  function test(){
+    const f=[];
+    if(S.length<18)f.push('pocos escenarios');
+    S.forEach((s,k)=>{if(s.length!==9)f.push('formato '+k);else{for(let j=0;j<8;j++)if(!String(s[j]).trim())f.push('vacío '+k+'/'+j);if(s[8]!==0&&s[8]!==1)f.push('etiqueta '+k)}});
+    const ph=S.filter(s=>s[8]===1).length,lg=S.length-ph;if(ph<6||lg<6)f.push('desbalance '+ph+'/'+lg);
+    let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+    const p=pick(rnd,10);if(p.length!==10||new Set(p).size!==10)f.push('mazo');
+    const all=S.map((_,k)=>({idx:k,said:S[k][8]})).slice(0,10);const t=tally(all);
+    // 10 aciertos: racha crece; puntos = 10*10 + 5*(10-2)=140
+    if(t.ok!==10||t.score!==140||t.best!==10)f.push('puntaje '+JSON.stringify(t));
+    const bad=S.map((_,k)=>({idx:k,said:1-S[k][8]})).slice(0,10);if(tally(bad).score!==0)f.push('todo mal');
+    if(grade(10)!=='g1'||grade(7)!=='g2'||grade(5)!=='g3'||grade(2)!=='g4')f.push('notas');
+    return f;
+  }
+  return {render,test,tally,pick,S};
+})();
+</script>
+<script>
+(function(){
+  var r=document.getElementById('app'),lb=document.getElementById('lang');
+  function mount(){
+    document.documentElement.lang=C.lang;document.title=C.t('title');
+    document.getElementById('ttl').textContent=C.t('title');document.getElementById('sub').textContent=C.t('sub');
+    document.getElementById('note').textContent=C.t('foot');lb.textContent=C.lang==='es'?'EN':'ES';
+    r.innerHTML='';APP.render(r);
+  }
+  lb.onclick=function(){C.setLang(C.lang==='es'?'en':'es');mount()};
+  if(/[?&]test/.test(location.search)){
+    try{var f=APP.test();document.title=f.length?'TEST:FAIL '+f.join(' | '):'TEST:PASS'}catch(e){document.title='TEST:ERROR '+e.message}
+  }else mount();
+})();
+</script></body></html>

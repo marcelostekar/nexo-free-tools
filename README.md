@@ -1,13 +1,14 @@
 # nexo-free-tools
 
-Three free, single-file web tools that run entirely in your browser (no server, no accounts, data stays local). English and Spanish UI.
+Four free, single-file web tools that run entirely in your browser (no server, no accounts, data stays local). English and Spanish UI.
 
-Tres herramientas web gratuitas de un solo archivo que funcionan 100 % en tu navegador (sin servidor ni cuentas; los datos no salen de tu equipo). Interfaz en español e inglés.
+Cuatro herramientas web gratuitas de un solo archivo que funcionan 100 % en tu navegador (sin servidor ni cuentas; los datos no salen de tu equipo). Interfaz en español e inglés.
 
 | Tool | What it does | Live |
 |---|---|---|
 | UTM link builder | Builds campaign links, normalizes tags, bulk mode, history | https://tools.nexoaudit.com/apps/utm.html |
 | Email signature generator | HTML signature for Gmail/Outlook, escaped output, https-only links | https://tools.nexoaudit.com/apps/firma-email.html |
+| Phishing detective (game) | 10-message quiz: scam or legitimate? Clues and explanations, ES/EN | https://tools.nexoaudit.com/apps/detective-phishing.html |
 | Automation ROI calculator | Hours and money lost to manual tasks, payback in months | https://tools.nexoaudit.com/apps/roi-automatizacion.html |
 
 ## Structure
